@@ -1,0 +1,53 @@
+## Audit rules for the CIS lab. Loaded by harden.sh into
+## /etc/audit/rules.d/cis-hardening.rules, then `augenrules --load`.
+##
+## The "privileged-exec" and identity-file keys line up with Wazuh rules 100010
+## and 100008 in lab 01, so privileged commands and auth-file edits on this host
+## turn into alerts in the SOC dashboard. That link is the point: hardening that
+## also feeds detection, not hardening in isolation.
+
+## Remove any existing rules and set failure mode to printk.
+-D
+-b 8192
+-f 1
+
+## Identity and auth files (CIS 4.1.x). Edits here map to Wazuh rule 100008.
+-w /etc/passwd -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/sudoers -p wa -k identity
+-w /etc/sudoers.d/ -p wa -k identity
+
+## SSH configuration.
+-w /etc/ssh/sshd_config -p wa -k sshd-config
+
+## Privileged command execution. Feeds Wazuh rule 100010.
+-a always,exit -F arch=b64 -S execve -C uid!=euid -F euid=0 -k privileged-exec
+-a always,exit -F arch=b32 -S execve -C uid!=euid -F euid=0 -k privileged-exec
+
+## Use of privilege-escalation binaries.
+-w /usr/bin/sudo -p x -k priv-esc
+-w /bin/su -p x -k priv-esc
+
+## Changes to the audit configuration itself (tamper detection).
+-w /etc/audit/ -p wa -k audit-config
+-w /etc/audit/rules.d/ -p wa -k audit-config
+
+## Kernel module load/unload (rootkit territory).
+-a always,exit -F arch=b64 -S init_module -S delete_module -k modules
+-w /sbin/insmod -p x -k modules
+-w /sbin/rmmod -p x -k modules
+-w /sbin/modprobe -p x -k modules
+
+## Mounts.
+-a always,exit -F arch=b64 -S mount -F auid>=1000 -F auid!=4294967295 -k mounts
+
+## Login records.
+-w /var/log/faillog -p wa -k logins
+-w /var/log/lastlog -p wa -k logins
+-w /var/run/utmp -p wa -k session
+
+## Make the config immutable until reboot. Keep this LAST. Comment it out while
+## still tuning, or every reload needs a reboot.
+-e 2
